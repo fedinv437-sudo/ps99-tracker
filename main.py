@@ -1,6 +1,7 @@
 import os
 import threading
 import time
+from datetime import datetime, timedelta
 from flask import Flask
 import requests
 
@@ -21,8 +22,10 @@ THREAD_ID = 37
 
 CLAN_NAME = "SESR"
 API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
-BATTLES_URL = "https://ps99.biggamesapi.io/api/activeClanBattle"
 MESSAGE_ID = None
+
+# Хранилище истории очков для расчёта скорости в час
+points_history = []  # Список кортежей: (datetime, points)
 
 def get_roblox_usernames(user_ids):
     if not user_ids:
@@ -39,44 +42,29 @@ def get_roblox_usernames(user_ids):
         print(f"Ошибка получения ников Roblox: {e}")
         return {}
 
-def get_gap_info(current_place, current_points):
-    """Вычисляет отрыв от ближайших кланов через активный ивент"""
-    try:
-        res = requests.get(BATTLES_URL, timeout=10).json()
-        if res.get("status") == "ok":
-            battle_data = res.get("data", {})
-            clans_list = battle_data.get("PointData", []) or battle_data.get("Clans", []) or battle_data.get("ClanData", [])
-            
-            # Если активный ивент вернул список всех участников
-            next_pts = None
-            prev_pts = None
-
-            for c in clans_list:
-                p = c.get("Place") or c.get("place", 0)
-                pts = c.get("Points") or c.get("points", 0)
-                if p == current_place - 1:
-                    next_pts = pts
-                elif p == current_place + 1:
-                    prev_pts = pts
-
-            gap_text = ""
-            if next_pts and next_pts > current_points:
-                diff = next_pts - current_points + 1
-                formatted_diff = f"{diff:,}".replace(",", " ")
-                gap_text += f"🎯 **До {current_place - 1} места:** `{formatted_diff}` очк.\n"
-
-            if prev_pts and current_points >= prev_pts:
-                diff_back = current_points - prev_pts
-                formatted_back = f"{diff_back:,}".replace(",", " ")
-                gap_text += f"🛡️ **Запас от {current_place + 1} места:** `{formatted_back}` очк.\n"
-
-            if gap_text:
-                return gap_text
-    except Exception as e:
-        print(f"Ошибка активного ивента: {e}")
+def calculate_points_per_hour(current_points):
+    """Вычисляет прирост очков клана за последний час"""
+    now = datetime.now()
+    points_history.append((now, current_points))
     
-    # Резервный способ: если отрыв не удалось получить из-за структуры API
-    return ""
+    # Удаляем записи старше 1 часа
+    one_hour_ago = now - timedelta(hours=1)
+    while points_history and points_history[0][0] < one_hour_ago:
+        points_history.pop(0)
+
+    # Если есть данные хотя бы за пару минут, считаем прирост и экстраполируем на час
+    if len(points_history) > 1:
+        oldest_time, oldest_points = points_history[0]
+        time_diff_seconds = (now - oldest_time).total_seconds()
+        points_diff = current_points - oldest_points
+
+        if time_diff_seconds > 0 and points_diff >= 0:
+            # Переводим в почасовой темп
+            pph = int((points_diff / time_diff_seconds) * 3600)
+            formatted_pph = f"{pph:,}".replace(",", " ")
+            return f"🚀 **Очки в час:** `+{formatted_pph}`/ч\n"
+            
+    return "🚀 **Очки в час:** `Сбор данных...`\n"
 
 def get_clan_text():
     try:
@@ -101,9 +89,8 @@ def get_clan_text():
                 place_num = ninja_battle.get("Place", 0)
                 place = str(place_num)
 
-            gap_info = ""
-            if place_num > 1:
-                gap_info = get_gap_info(place_num, points)
+            # Считаем скорость набора очков
+            pph_info = calculate_points_per_hour(points)
 
             members_list = data.get("Members", [])
             members_count = len(members_list)
@@ -166,7 +153,7 @@ def get_clan_text():
                 f"───────────────────\n"
                 f"🏆 **Очки клана:** `{formatted_points}`\n"
                 f"📍 **Место клана:** `{place}`\n"
-                f"{gap_info}"
+                f"{pph_info}"
                 f"👥 **Участники:** `{members_count}/{max_members}`\n\n"
                 f"👑 **СПИСОК ВСЕХ ИГРОКОВ:**\n"
                 f"{all_players_text}\n"
