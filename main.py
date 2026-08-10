@@ -21,7 +21,7 @@ THREAD_ID = 37
 
 CLAN_NAME = "SESR"
 API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
-LEADERBOARD_URL = "https://ps99.biggamesapi.io/api/clans?pageSize=250"
+BATTLES_URL = "https://ps99.biggamesapi.io/api/clanBattles"
 MESSAGE_ID = None
 
 def get_roblox_usernames(user_ids):
@@ -40,25 +40,29 @@ def get_roblox_usernames(user_ids):
         return {}
 
 def get_gap_info(current_place, current_points):
-    """Вычисляет отрыв от соседних кланов с поддержкой структуры BigGames API"""
+    """Вычисляет разницу очков до соседних мест из API клановых битв"""
     try:
-        res = requests.get(LEADERBOARD_URL, timeout=10).json()
+        res = requests.get(BATTLES_URL, timeout=10).json()
         if res.get("status") == "ok":
-            clans_data = res.get("data", [])
+            battles_data = res.get("data", [])
+            if not battles_data:
+                return ""
+            
+            # Берем последнюю активную битву
+            current_battle = battles_data[-1] if isinstance(battles_data, list) else battles_data
+            clans_list = current_battle.get("ClanData", []) or current_battle.get("Clans", [])
             
             next_clan_points = None
             prev_clan_points = None
 
-            for index, item in enumerate(clans_data, start=1):
-                # Извлекаем клан и очки независимо от структуры ответа API
-                if isinstance(item, dict):
-                    pts = item.get("Points") or item.get("points") or item.get("PointsContributed", 0)
-                    place = item.get("Place") or item.get("place") or index
-                    
-                    if place == current_place - 1:
-                        next_clan_points = pts
-                    elif place == current_place + 1:
-                        prev_clan_points = pts
+            for index, item in enumerate(clans_list, start=1):
+                place = item.get("Place", index)
+                pts = item.get("Points", 0)
+
+                if place == current_place - 1:
+                    next_clan_points = pts
+                elif place == current_place + 1:
+                    prev_clan_points = pts
 
             gap_text = ""
             if next_clan_points is not None and next_clan_points > current_points:
@@ -73,7 +77,7 @@ def get_gap_info(current_place, current_points):
 
             return gap_text
     except Exception as e:
-        print(f"Ошибка таблицы лидеров: {e}")
+        print(f"Ошибка получения списка битв: {e}")
     return ""
 
 def get_clan_text():
@@ -211,4 +215,4 @@ def bot_loop():
 if __name__ == "__main__":
     threading.Thread(target=bot_loop, daemon=True).start()
     run_web_server()
-      
+            
