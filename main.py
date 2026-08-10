@@ -21,7 +21,7 @@ THREAD_ID = 37
 
 CLAN_NAME = "SESR"
 API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
-BATTLES_URL = "https://ps99.biggamesapi.io/api/clanBattles"
+BATTLES_URL = "https://ps99.biggamesapi.io/api/activeClanBattle"
 MESSAGE_ID = None
 
 def get_roblox_usernames(user_ids):
@@ -40,44 +40,42 @@ def get_roblox_usernames(user_ids):
         return {}
 
 def get_gap_info(current_place, current_points):
-    """Вычисляет разницу очков до соседних мест из API клановых битв"""
+    """Вычисляет отрыв от ближайших кланов через активный ивент"""
     try:
         res = requests.get(BATTLES_URL, timeout=10).json()
         if res.get("status") == "ok":
-            battles_data = res.get("data", [])
-            if not battles_data:
-                return ""
+            battle_data = res.get("data", {})
+            clans_list = battle_data.get("PointData", []) or battle_data.get("Clans", []) or battle_data.get("ClanData", [])
             
-            # Берем последнюю активную битву
-            current_battle = battles_data[-1] if isinstance(battles_data, list) else battles_data
-            clans_list = current_battle.get("ClanData", []) or current_battle.get("Clans", [])
-            
-            next_clan_points = None
-            prev_clan_points = None
+            # Если активный ивент вернул список всех участников
+            next_pts = None
+            prev_pts = None
 
-            for index, item in enumerate(clans_list, start=1):
-                place = item.get("Place", index)
-                pts = item.get("Points", 0)
-
-                if place == current_place - 1:
-                    next_clan_points = pts
-                elif place == current_place + 1:
-                    prev_clan_points = pts
+            for c in clans_list:
+                p = c.get("Place") or c.get("place", 0)
+                pts = c.get("Points") or c.get("points", 0)
+                if p == current_place - 1:
+                    next_pts = pts
+                elif p == current_place + 1:
+                    prev_pts = pts
 
             gap_text = ""
-            if next_clan_points is not None and next_clan_points > current_points:
-                diff = next_clan_points - current_points + 1
+            if next_pts and next_pts > current_points:
+                diff = next_pts - current_points + 1
                 formatted_diff = f"{diff:,}".replace(",", " ")
                 gap_text += f"🎯 **До {current_place - 1} места:** `{formatted_diff}` очк.\n"
 
-            if prev_clan_points is not None and current_points >= prev_clan_points:
-                diff_back = current_points - prev_clan_points
+            if prev_pts and current_points >= prev_pts:
+                diff_back = current_points - prev_pts
                 formatted_back = f"{diff_back:,}".replace(",", " ")
                 gap_text += f"🛡️ **Запас от {current_place + 1} места:** `{formatted_back}` очк.\n"
 
-            return gap_text
+            if gap_text:
+                return gap_text
     except Exception as e:
-        print(f"Ошибка получения списка битв: {e}")
+        print(f"Ошибка активного ивента: {e}")
+    
+    # Резервный способ: если отрыв не удалось получить из-за структуры API
     return ""
 
 def get_clan_text():
@@ -215,4 +213,4 @@ def bot_loop():
 if __name__ == "__main__":
     threading.Thread(target=bot_loop, daemon=True).start()
     run_web_server()
-            
+    
