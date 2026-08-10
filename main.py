@@ -1,4 +1,4 @@
-import os
+      import os
 import threading
 import time
 from flask import Flask
@@ -20,7 +20,7 @@ def run_web_server():
 # --- НАСТРОЙКИ ---
 BOT_TOKEN = "8922936719:AAFd3M-3wC3CDl0NJt96ryPjQ6A8u1wLQUQ"
 CHAT_ID = "-1004391125050"
-THREAD_ID = 37  # ID темы
+THREAD_ID = 37
 
 CLAN_NAME = "SESR"
 API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
@@ -38,32 +38,47 @@ def get_clan_text():
       place = "N/A"
       battles = data.get("Battles", {})
 
-      if "NinjaBattle2026" in battles:
-        ninja = battles["NinjaBattle2026"]
-        points = ninja.get("Points", 0)
-        place = ninja.get("Place", "N/A")
+      # Пробуем достать участков из NinjaBattle2026
+      ninja_battle = battles.get("NinjaBattle2026", {})
+      if ninja_battle:
+        points = ninja_battle.get("Points", 0)
+        place = ninja_battle.get("Place", "N/A")
       elif battles:
-        last_battle = list(battles.values())[-1]
-        points = last_battle.get("Points", 0)
-        place = last_battle.get("Place", "N/A")
+        ninja_battle = list(battles.values())[-1]
+        points = ninja_battle.get("Points", 0)
+        place = ninja_battle.get("Place", "N/A")
 
       members_list = data.get("Members", [])
       members_count = len(members_list)
       max_members = data.get("MemberCapacity", 50)
 
-      # Сортировка участников по очкам (от бóльшего к меньшему)
-      def get_user_points(m):
-        return m.get("Points", 0) or m.get("PointContribution", 0)
+      # Достаем вкладку с очками игроков в конкретной битве
+      user_battle_points = {}
+      if "PointData" in ninja_battle:
+        user_battle_points = ninja_battle.get("PointData", {})
+      elif "Users" in ninja_battle:
+        user_battle_points = ninja_battle.get("Users", {})
 
-      sorted_members = sorted(members_list, key=get_user_points, reverse=True)
+      parsed_members = []
+      for m in members_list:
+        # Имя может быть в Name, Username или RobloxID
+        user_name = m.get("Name") or m.get("Username") or str(m.get("UserID", m.get("ID", "Игрок")))
 
-      # Формируем список ВСЕХ игроков
+        # Ищем очки игрока: сначала в турнирном массиве, потом в общем профиле
+        u_id = str(m.get("UserID", m.get("ID", "")))
+        p = user_battle_points.get(u_id, 0)
+        if not p:
+          p = m.get("Points", 0) or m.get("PointContribution", 0)
+
+        parsed_members.append({"name": user_name, "points": p})
+
+      # Сортировка по очкам от большего к меньшему
+      parsed_members.sort(key=lambda x: x["points"], reverse=True)
+
       all_players_text = ""
-      for i, member in enumerate(sorted_members, start=1):
-        username = member.get("Name", f"User_{i}")
-        p = get_user_points(member)
-        p_formatted = f"{p:,}".replace(",", " ")
-        all_players_text += f"{i}. `{username}` — **{p_formatted}**\n"
+      for i, m in enumerate(parsed_members, start=1):
+        p_formatted = f"{m['points']:,}".replace(",", " ")
+        all_players_text += f"{i}. `{m['name']}` — **{p_formatted}**\n"
 
       formatted_points = f"{points:,}".replace(",", " ")
 
@@ -101,7 +116,6 @@ def update_tracker():
     res = requests.post(url, json=payload).json()
     if res.get("ok"):
       MESSAGE_ID = res["result"]["message_id"]
-      print("Сообщение отправлено!")
   else:
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/editMessageText"
     payload = {
@@ -114,7 +128,6 @@ def update_tracker():
 
 
 def bot_loop():
-  print("Трекер клана SESR запущен...")
   while True:
     update_tracker()
     time.sleep(30)
