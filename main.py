@@ -4,7 +4,6 @@ import time
 from flask import Flask
 import requests
 
-# Простейший веб-сервер для удержания порта на Render Web Service
 app = Flask(__name__)
 
 
@@ -18,7 +17,6 @@ def run_web_server():
   app.run(host='0.0.0.0', port=port)
 
 
-# --- НАСТРОЙКИ БОТА ---
 BOT_TOKEN = '8922936719:AAFd3M-3wC3CDl0NJt96ryPjQ6A8u1wLQUQ'
 CHAT_ID = '-1003973569356'
 CLAN_NAME = 'SESR'
@@ -32,29 +30,26 @@ def get_clan_text():
     response = requests.get(API_URL, timeout=15).json()
     if response.get('status') == 'ok':
       data = response['data']
-      name = data.get('Name', CLAN_NAME)
 
-      # 1. Пробуем взять очки из основного поля
-      points = data.get('Points', 0)
+      # Основные ключи верхнего уровня
+      keys = list(data.keys())
 
-      # 2. Если там 0, ищем очки текущей клановой битвы (Battles)
-      if points == 0 and 'Battles' in data:
-        battles = data.get('Battles', {})
-        for battle_id, battle_data in battles.items():
-          p = battle_data.get('Points', 0)
-          if p > 0:
-            points = p
-            break
+      # Пробуем вытащить данные из Battles
+      battles_summary = []
+      battles = data.get('Battles', {})
+      for b_id, b_data in battles.items():
+        b_points = b_data.get('Points', 'N/A')
+        b_place = b_data.get('Place', 'N/A')
+        battles_summary.append(f'• {b_id}: P={b_points}, Place={b_place}')
 
-      members = len(data.get('Members', []))
-      max_members = data.get('MemberCapacity', 50)
+      battles_text = '\n'.join(battles_summary) if battles_summary else 'Пусто'
 
       text = (
-          f'📊 **СТАТУС КЛАНА [{name}]**\n'
+          f'🔍 **ДИАГНОСТИКА API [{CLAN_NAME}]**\n'
           f'───────────────────\n'
-          f'🏆 **Очки (Points):** `{points:,}`\n'
-          f'👥 **Участники:** `{members}/{max_members}`\n\n'
-          f'🔄 *Авто-обновление каждые 15 минут*'
+          f'📌 **Main Points:** `{data.get("Points", 0):,}`\n'
+          f'📌 **Ключи в data:** `{keys}`\n\n'
+          f'⚔️ **Вложенность Battles:**\n{battles_text}'
       )
       return text
   except Exception as e:
@@ -75,7 +70,6 @@ def update_tracker():
     res = requests.post(url, json=payload).json()
     if res.get('ok'):
       MESSAGE_ID = res['result']['message_id']
-      print('Первое сообщение отправлено!')
   else:
     url = f'https://api.telegram.org/bot{BOT_TOKEN}/editMessageText'
     payload = {
@@ -85,19 +79,15 @@ def update_tracker():
         'parse_mode': 'Markdown',
     }
     requests.post(url, json=payload)
-    print('Сообщение успешно обновлено!')
 
 
 def bot_loop():
-  print('Трекер клана SESR запущен...')
   while True:
     update_tracker()
-    time.sleep(900)
+    time.sleep(30)  # Быстрое обновление для тестов
 
 
 if __name__ == '__main__':
-  # Запускаем трекер в отдельном потоке
   threading.Thread(target=bot_loop, daemon=True).start()
-  # Запускаем веб-сервер в основном потоке
   run_web_server()
   
