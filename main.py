@@ -20,7 +20,7 @@ def run_web_server():
 # --- НАСТРОЙКИ ---
 BOT_TOKEN = "8922936719:AAFd3M-3wC3CDl0NJt96ryPjQ6A8u1wLQUQ"
 CHAT_ID = "-1004391125050"
-THREAD_ID = 37  # ID нужной темы (КБ / результаты)
+THREAD_ID = 37  # ID темы
 
 CLAN_NAME = "SESR"
 API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
@@ -47,17 +47,34 @@ def get_clan_text():
         points = last_battle.get("Points", 0)
         place = last_battle.get("Place", "N/A")
 
-      members = len(data.get("Members", []))
+      members_list = data.get("Members", [])
+      members_count = len(members_list)
       max_members = data.get("MemberCapacity", 50)
+
+      # Сортировка участников по очкам (от бóльшего к меньшему)
+      def get_user_points(m):
+        return m.get("Points", 0) or m.get("PointContribution", 0)
+
+      sorted_members = sorted(members_list, key=get_user_points, reverse=True)
+
+      # Формируем список ВСЕХ игроков
+      all_players_text = ""
+      for i, member in enumerate(sorted_members, start=1):
+        username = member.get("Name", f"User_{i}")
+        p = get_user_points(member)
+        p_formatted = f"{p:,}".replace(",", " ")
+        all_players_text += f"{i}. `{username}` — **{p_formatted}**\n"
 
       formatted_points = f"{points:,}".replace(",", " ")
 
       text = (
           f"📊 **СТАТУС КЛАНА [{name}]**\n"
           f"───────────────────\n"
-          f"🏆 **Очки (Points):** `{formatted_points}`\n"
-          f"🥇 **Место (Place):** `{place}`\n"
-          f"👥 **Участники:** `{members}/{max_members}`\n\n"
+          f"🏆 **Очки клана:** `{formatted_points}`\n"
+          f"🥇 **Место клана:** `{place}`\n"
+          f"👥 **Участники:** `{members_count}/{max_members}`\n\n"
+          f"👑 **СПИСОК ВСЕХ ИГРОКОВ:**\n"
+          f"{all_players_text}\n"
           f"🔄 *Авто-обновление каждые 30 секунд*"
       )
       return text
@@ -84,7 +101,7 @@ def update_tracker():
     res = requests.post(url, json=payload).json()
     if res.get("ok"):
       MESSAGE_ID = res["result"]["message_id"]
-      print("Сообщение отправлено в нужную тему!")
+      print("Сообщение отправлено!")
   else:
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/editMessageText"
     payload = {
@@ -106,3 +123,4 @@ def bot_loop():
 if __name__ == "__main__":
   threading.Thread(target=bot_loop, daemon=True).start()
   run_web_server()
+  
