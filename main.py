@@ -7,53 +7,61 @@ import requests
 app = Flask(__name__)
 
 
-@app.route('/')
+@app.route("/")
 def home():
-  return 'Bot is running!'
+  return "Bot is running!"
 
 
 def run_web_server():
-  port = int(os.environ.get('PORT', 10000))
-  app.run(host='0.0.0.0', port=port)
+  port = int(os.environ.get("PORT", 10000))
+  app.run(host="0.0.0.0", port=port)
 
 
-BOT_TOKEN = '8922936719:AAFd3M-3wC3CDl0NJt96ryPjQ6A8u1wLQUQ'
-CHAT_ID = '-1003973569356'
-CLAN_NAME = 'SESR'
+# --- НАСТРОЙКИ ---
+BOT_TOKEN = "8922936719:AAFd3M-3wC3CDl0NJt96ryPjQ6A8u1wLQUQ"
+CHAT_ID = "-1003973569356"  # Оставили текущий чат
+CLAN_NAME = "SESR"
 
-API_URL = f'https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}'
+API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
 MESSAGE_ID = None
 
 
 def get_clan_text():
   try:
     response = requests.get(API_URL, timeout=15).json()
-    if response.get('status') == 'ok':
-      data = response['data']
+    if response.get("status") == "ok":
+      data = response["data"]
+      name = data.get("Name", CLAN_NAME)
 
-      # Основные ключи верхнего уровня
-      keys = list(data.keys())
+      points = 0
+      place = "N/A"
+      battles = data.get("Battles", {})
 
-      # Пробуем вытащить данные из Battles
-      battles_summary = []
-      battles = data.get('Battles', {})
-      for b_id, b_data in battles.items():
-        b_points = b_data.get('Points', 'N/A')
-        b_place = b_data.get('Place', 'N/A')
-        battles_summary.append(f'• {b_id}: P={b_points}, Place={b_place}')
+      if "NinjaBattle2026" in battles:
+        ninja = battles["NinjaBattle2026"]
+        points = ninja.get("Points", 0)
+        place = ninja.get("Place", "N/A")
+      elif battles:
+        last_battle = list(battles.values())[-1]
+        points = last_battle.get("Points", 0)
+        place = last_battle.get("Place", "N/A")
 
-      battles_text = '\n'.join(battles_summary) if battles_summary else 'Пусто'
+      members = len(data.get("Members", []))
+      max_members = data.get("MemberCapacity", 50)
+
+      formatted_points = f"{points:,}".replace(",", " ")
 
       text = (
-          f'🔍 **ДИАГНОСТИКА API [{CLAN_NAME}]**\n'
-          f'───────────────────\n'
-          f'📌 **Main Points:** `{data.get("Points", 0):,}`\n'
-          f'📌 **Ключи в data:** `{keys}`\n\n'
-          f'⚔️ **Вложенность Battles:**\n{battles_text}'
+          f"📊 **СТАТУС КЛАНА [{name}]**\n"
+          f"───────────────────\n"
+          f"🏆 **Очки (Points):** `{formatted_points}`\n"
+          f"🥇 **Место (Place):** `{place}`\n"
+          f"👥 **Участники:** `{members}/{max_members}`\n\n"
+          f"🔄 *Авто-обновление каждые 30 секунд*"
       )
       return text
   except Exception as e:
-    print(f'Ошибка получения данных API: {e}')
+    print(f"Ошибка получения данных API: {e}")
   return None
 
 
@@ -65,29 +73,31 @@ def update_tracker():
     return
 
   if MESSAGE_ID is None:
-    url = f'https://api.telegram.org/bot{BOT_TOKEN}/sendMessage'
-    payload = {'chat_id': CHAT_ID, 'text': text, 'parse_mode': 'Markdown'}
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    payload = {"chat_id": CHAT_ID, "text": text, "parse_mode": "Markdown"}
     res = requests.post(url, json=payload).json()
-    if res.get('ok'):
-      MESSAGE_ID = res['result']['message_id']
+    if res.get("ok"):
+      MESSAGE_ID = res["result"]["message_id"]
+      print("Первое сообщение отправлено!")
   else:
-    url = f'https://api.telegram.org/bot{BOT_TOKEN}/editMessageText'
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/editMessageText"
     payload = {
-        'chat_id': CHAT_ID,
-        'message_id': MESSAGE_ID,
-        'text': text,
-        'parse_mode': 'Markdown',
+        "chat_id": CHAT_ID,
+        "message_id": MESSAGE_ID,
+        "text": text,
+        "parse_mode": "Markdown",
     }
     requests.post(url, json=payload)
 
 
 def bot_loop():
+  print("Трекер клана SESR запущен...")
   while True:
     update_tracker()
-    time.sleep(30)  # Быстрое обновление для тестов
+    time.sleep(30)  # Обновление каждые 30 секунд
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
   threading.Thread(target=bot_loop, daemon=True).start()
   run_web_server()
   
