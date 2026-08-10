@@ -1,4 +1,4 @@
-      import os
+import os
 import threading
 import time
 from flask import Flask
@@ -38,7 +38,6 @@ def get_clan_text():
       place = "N/A"
       battles = data.get("Battles", {})
 
-      # Пробуем достать участков из NinjaBattle2026
       ninja_battle = battles.get("NinjaBattle2026", {})
       if ninja_battle:
         points = ninja_battle.get("Points", 0)
@@ -52,7 +51,6 @@ def get_clan_text():
       members_count = len(members_list)
       max_members = data.get("MemberCapacity", 50)
 
-      # Достаем вкладку с очками игроков в конкретной битве
       user_battle_points = {}
       if "PointData" in ninja_battle:
         user_battle_points = ninja_battle.get("PointData", {})
@@ -61,10 +59,12 @@ def get_clan_text():
 
       parsed_members = []
       for m in members_list:
-        # Имя может быть в Name, Username или RobloxID
-        user_name = m.get("Name") or m.get("Username") or str(m.get("UserID", m.get("ID", "Игрок")))
+        user_name = (
+            m.get("Name")
+            or m.get("Username")
+            or str(m.get("UserID", m.get("ID", "Игрок")))
+        )
 
-        # Ищем очки игрока: сначала в турнирном массиве, потом в общем профиле
         u_id = str(m.get("UserID", m.get("ID", "")))
         p = user_battle_points.get(u_id, 0)
         if not p:
@@ -72,7 +72,6 @@ def get_clan_text():
 
         parsed_members.append({"name": user_name, "points": p})
 
-      # Сортировка по очкам от большего к меньшему
       parsed_members.sort(key=lambda x: x["points"], reverse=True)
 
       all_players_text = ""
@@ -136,4 +135,4 @@ def bot_loop():
 if __name__ == "__main__":
   threading.Thread(target=bot_loop, daemon=True).start()
   run_web_server()
-  
+        
