@@ -19,9 +19,10 @@ def run_web_server():
 
 # --- НАСТРОЙКИ ---
 BOT_TOKEN = "8922936719:AAFd3M-3wC3CDl0NJt96ryPjQ6A8u1wLQUQ"
-CHAT_ID = "-1003973569356"  # Оставили текущий чат
-CLAN_NAME = "SESR"
+CHAT_ID = "-1004391125050"
+THREAD_ID = 37  # ID нужной темы (КБ / результаты)
 
+CLAN_NAME = "SESR"
 API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
 MESSAGE_ID = None
 
@@ -74,11 +75,16 @@ def update_tracker():
 
   if MESSAGE_ID is None:
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    payload = {"chat_id": CHAT_ID, "text": text, "parse_mode": "Markdown"}
+    payload = {
+        "chat_id": CHAT_ID,
+        "message_thread_id": THREAD_ID,
+        "text": text,
+        "parse_mode": "Markdown",
+    }
     res = requests.post(url, json=payload).json()
     if res.get("ok"):
       MESSAGE_ID = res["result"]["message_id"]
-      print("Первое сообщение отправлено!")
+      print("Сообщение отправлено в нужную тему!")
   else:
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/editMessageText"
     payload = {
@@ -94,10 +100,9 @@ def bot_loop():
   print("Трекер клана SESR запущен...")
   while True:
     update_tracker()
-    time.sleep(30)  # Обновление каждые 30 секунд
+    time.sleep(30)
 
 
 if __name__ == "__main__":
   threading.Thread(target=bot_loop, daemon=True).start()
   run_web_server()
-  
