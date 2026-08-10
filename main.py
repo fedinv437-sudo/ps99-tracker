@@ -27,6 +27,23 @@ API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
 MESSAGE_ID = None
 
 
+def get_roblox_usernames(user_ids):
+  """Запрашиваем реальные ники у API Roblox по списку UserID"""
+  if not user_ids:
+    return {}
+  try:
+    url = "https://users.roblox.com/v1/users"
+    payload = {"userIds": user_ids, "excludeBannedUsers": False}
+    res = requests.post(url, json=payload, timeout=10).json()
+    names_map = {}
+    for user in res.get("data", []):
+      names_map[str(user["id"])] = user.get("name") or user.get("displayName")
+    return names_map
+  except Exception as e:
+    print(f"Ошибка получения ников Roblox: {e}")
+    return {}
+
+
 def get_clan_text():
   try:
     response = requests.get(API_URL, timeout=15).json()
@@ -51,27 +68,39 @@ def get_clan_text():
       members_count = len(members_list)
       max_members = data.get("MemberCapacity", 50)
 
-      user_battle_points = {}
-      if "PointData" in ninja_battle:
-        user_battle_points = ninja_battle.get("PointData", {})
-      elif "Users" in ninja_battle:
-        user_battle_points = ninja_battle.get("Users", {})
+      # 1. Собираем очков турнира для каждого ID
+      user_points_map = {}
+      point_data = ninja_battle.get("PointData", [])
 
+      if isinstance(point_data, list):
+        for item in point_data:
+          u_id = str(item.get("UserID", ""))
+          p = item.get("Points", 0)
+          if u_id:
+            user_points_map[u_id] = p
+      elif isinstance(point_data, dict):
+        for u_id, p in point_data.items():
+          user_points_map[str(u_id)] = p
+
+      # 2. Собираем список всех UserID для запроса ников
+      user_ids = []
+      for m in members_list:
+        u_id = m.get("UserID") or m.get("ID")
+        if u_id:
+          user_ids.append(int(u_id))
+
+      # 3. Получаем реальные никнеймы
+      names_map = get_roblox_usernames(user_ids)
+
+      # 4. Формируем список игроков
       parsed_members = []
       for m in members_list:
-        user_name = (
-            m.get("Name")
-            or m.get("Username")
-            or str(m.get("UserID", m.get("ID", "Игрок")))
-        )
+        u_id_str = str(m.get("UserID") or m.get("ID") or "")
+        username = names_map.get(u_id_str, f"User_{u_id_str}")
+        p = user_points_map.get(u_id_str, 0)
+        parsed_members.append({"name": username, "points": p})
 
-        u_id = str(m.get("UserID", m.get("ID", "")))
-        p = user_battle_points.get(u_id, 0)
-        if not p:
-          p = m.get("Points", 0) or m.get("PointContribution", 0)
-
-        parsed_members.append({"name": user_name, "points": p})
-
+      # Сортируем: сначала с наибольшим количеством очков
       parsed_members.sort(key=lambda x: x["points"], reverse=True)
 
       all_players_text = ""
@@ -135,4 +164,4 @@ def bot_loop():
 if __name__ == "__main__":
   threading.Thread(target=bot_loop, daemon=True).start()
   run_web_server()
-        
+  
