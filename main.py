@@ -22,7 +22,6 @@ THREAD_ID = 37
 
 CLAN_NAME = "SESR"
 API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
-LEADERBOARD_URL = "https://ps99.biggamesapi.io/api/clans?pageSize=250"
 MESSAGE_ID = None
 
 points_history = []
@@ -63,44 +62,63 @@ def get_roblox_usernames(user_ids):
         print(f"Ошибка получения ников Roblox: {e}")
         return {}
 
+def fetch_leaderboard_around(target_place):
+    """Скачивает нужную страницу топа с учетом пагинации Big Games"""
+    page = ((target_place - 1) // 100) + 1
+    url = f"https://ps99.biggamesapi.io/api/clans?page={page}&pageSize=100"
+    try:
+        res = requests.get(url, timeout=10).json()
+        if res.get("status") == "ok":
+            return res.get("data", [])
+    except Exception as e:
+        print(f"Ошибка загрузки страницы {page}: {e}")
+    return []
+
 def analyze_clan_race(current_place, current_points, current_speed_per_sec):
     try:
-        res = requests.get(LEADERBOARD_URL, timeout=10).json()
-        if res.get("status") == "ok":
-            clans = res.get("data", [])
+        clans_data = fetch_leaderboard_around(current_place)
+        
+        # Если соседи на стыке страниц (например, 100 и 101 место), докачаем соседнюю страницу
+        if current_place % 100 == 1 or current_place % 100 == 0:
+            prev_page_clans = fetch_leaderboard_around(current_place - 1)
+            clans_data.extend(prev_page_clans)
+
+        upper_clan = None
+        lower_clan = None
+
+        for index, item in enumerate(clans_data, start=1):
+            p = item.get("Place") or item.get("place")
+            # Если место не указано явно в объекте, высчитываем по порядку на странице
+            if not p and "page" in item:
+                p = (item["page"] - 1) * 100 + index
+
+            if p == current_place - 1:
+                upper_clan = item
+            elif p == current_place + 1:
+                lower_clan = item
+
+        race_text = ""
+        
+        if upper_clan:
+            up_name = upper_clan.get("Name") or upper_clan.get("Clan") or f"#{current_place - 1}"
+            up_pts = upper_clan.get("Points") or upper_clan.get("points") or 0
+            diff = up_pts - current_points + 1
             
-            upper_clan = None
-            lower_clan = None
+            if diff > 0:
+                race_text += f"⬆️ **Чтобы обогнать [{up_name}]:** нужно `{format_number(diff)}` очк.\n"
+                if current_speed_per_sec > 0:
+                    est_sec = diff / current_speed_per_sec
+                    race_text += f"⏱ **Примерное время обгона:** `~{format_time(est_sec)}`\n"
 
-            for index, item in enumerate(clans, start=1):
-                p = item.get("Place") or item.get("place") or index
-                if p == current_place - 1:
-                    upper_clan = item
-                elif p == current_place + 1:
-                    lower_clan = item
-
-            race_text = ""
+        if lower_clan:
+            low_name = lower_clan.get("Name") or lower_clan.get("Clan") or f"#{current_place + 1}"
+            low_pts = lower_clan.get("Points") or lower_clan.get("points") or 0
+            diff_back = current_points - low_pts
             
-            if upper_clan:
-                up_name = upper_clan.get("Name") or upper_clan.get("Clan") or f"#{current_place - 1}"
-                up_pts = upper_clan.get("Points") or upper_clan.get("points") or 0
-                diff = up_pts - current_points + 1
-                
-                if diff > 0:
-                    race_text += f"⬆️ **Чтобы обогнать [{up_name}]:** нужно `{format_number(diff)}` очк.\n"
-                    if current_speed_per_sec > 0:
-                        est_sec = diff / current_speed_per_sec
-                        race_text += f"⏱ **Примерное время обгона:** `~{format_time(est_sec)}`\n"
+            if diff_back >= 0:
+                race_text += f"🔻 **Опасность снизу:** [{low_name}] отстаёт на `{format_number(diff_back)}` очк.\n"
 
-            if lower_clan:
-                low_name = lower_clan.get("Name") or lower_clan.get("Clan") or f"#{current_place + 1}"
-                low_pts = lower_clan.get("Points") or lower_clan.get("points") or 0
-                diff_back = current_points - low_pts
-                
-                if diff_back >= 0:
-                    race_text += f"🔻 **Опасность снизу:** [{low_name}] отстаёт на `{format_number(diff_back)}` очк.\n"
-
-            return race_text
+        return race_text
     except Exception as e:
         print(f"Ошибка расчёта гонки кланов: {e}")
     return ""
@@ -263,9 +281,9 @@ def update_tracker():
 def bot_loop():
     while True:
         update_tracker()
-        time.sleep(60)  # <-- ОБНОВЛЕНИЕ РАЗ В МИНУТУ (60 СЕКУНД)
+        time.sleep(60)
 
 if __name__ == "__main__":
     threading.Thread(target=bot_loop, daemon=True).start()
     run_web_server()
-    
+        
