@@ -22,10 +22,31 @@ THREAD_ID = 37
 
 CLAN_NAME = "SESR"
 API_URL = f"https://ps99.biggamesapi.io/api/clan/{CLAN_NAME}"
+LEADERBOARD_URL = "https://ps99.biggamesapi.io/api/clans?pageSize=250"
 MESSAGE_ID = None
 
-# Хранилище истории очков для расчёта скорости в час
-points_history = []  # Список кортежей: (datetime, points)
+points_history = []
+
+def format_number(num):
+    if num >= 1_000_000:
+        return f"{num / 1_000_000:.2f}m"
+    elif num >= 1_000:
+        return f"{num / 1_000:.2f}k"
+    return str(num)
+
+def format_time(seconds):
+    if seconds <= 0 or seconds > 86400 * 30:
+        return "Никогда / ∞"
+    
+    d = int(seconds // 86400)
+    h = int((seconds % 86400) // 3600)
+    m = int((seconds % 3600) // 60)
+    
+    if d > 0:
+        return f"{d}д {h}ч {m}м"
+    elif h > 0:
+        return f"{h}ч {m}м"
+    return f"{m}м"
 
 def get_roblox_usernames(user_ids):
     if not user_ids:
@@ -42,29 +63,70 @@ def get_roblox_usernames(user_ids):
         print(f"Ошибка получения ников Roblox: {e}")
         return {}
 
-def calculate_points_per_hour(current_points):
-    """Вычисляет прирост очков клана за последний час"""
+def analyze_clan_race(current_place, current_points, current_speed_per_sec):
+    try:
+        res = requests.get(LEADERBOARD_URL, timeout=10).json()
+        if res.get("status") == "ok":
+            clans = res.get("data", [])
+            
+            upper_clan = None
+            lower_clan = None
+
+            for index, item in enumerate(clans, start=1):
+                p = item.get("Place") or item.get("place") or index
+                if p == current_place - 1:
+                    upper_clan = item
+                elif p == current_place + 1:
+                    lower_clan = item
+
+            race_text = ""
+            
+            if upper_clan:
+                up_name = upper_clan.get("Name") or upper_clan.get("Clan") or f"#{current_place - 1}"
+                up_pts = upper_clan.get("Points") or upper_clan.get("points") or 0
+                diff = up_pts - current_points + 1
+                
+                if diff > 0:
+                    race_text += f"⬆️ **Чтобы обогнать [{up_name}]:** нужно `{format_number(diff)}` очк.\n"
+                    if current_speed_per_sec > 0:
+                        est_sec = diff / current_speed_per_sec
+                        race_text += f"⏱ **Примерное время обгона:** `~{format_time(est_sec)}`\n"
+
+            if lower_clan:
+                low_name = lower_clan.get("Name") or lower_clan.get("Clan") or f"#{current_place + 1}"
+                low_pts = lower_clan.get("Points") or lower_clan.get("points") or 0
+                diff_back = current_points - low_pts
+                
+                if diff_back >= 0:
+                    race_text += f"🔻 **Опасность снизу:** [{low_name}] отстаёт на `{format_number(diff_back)}` очк.\n"
+
+            return race_text
+    except Exception as e:
+        print(f"Ошибка расчёта гонки кланов: {e}")
+    return ""
+
+def calculate_speed_and_gain(current_points):
     now = datetime.now()
     points_history.append((now, current_points))
     
-    # Удаляем записи старше 1 часа
-    one_hour_ago = now - timedelta(hours=1)
-    while points_history and points_history[0][0] < one_hour_ago:
+    one_day_ago = now - timedelta(hours=24)
+    while points_history and points_history[0][0] < one_day_ago:
         points_history.pop(0)
 
-    # Если есть данные хотя бы за пару минут, считаем прирост и экстраполируем на час
+    speed_per_sec = 0
+    gain_24h_text = "Расчёт..."
+
     if len(points_history) > 1:
         oldest_time, oldest_points = points_history[0]
-        time_diff_seconds = (now - oldest_time).total_seconds()
-        points_diff = current_points - oldest_points
+        time_diff = (now - oldest_time).total_seconds()
+        pts_diff = current_points - oldest_points
 
-        if time_diff_seconds > 0 and points_diff >= 0:
-            # Переводим в почасовой темп
-            pph = int((points_diff / time_diff_seconds) * 3600)
-            formatted_pph = f"{pph:,}".replace(",", " ")
-            return f"🚀 **Очки в час:** `+{formatted_pph}`/ч\n"
-            
-    return "🚀 **Очки в час:** `Сбор данных...`\n"
+        if time_diff > 0 and pts_diff >= 0:
+            speed_per_sec = pts_diff / time_diff
+            gain_24h = speed_per_sec * 86400
+            gain_24h_text = f"+{format_number(gain_24h)}"
+
+    return speed_per_sec, gain_24h_text
 
 def get_clan_text():
     try:
@@ -72,6 +134,7 @@ def get_clan_text():
         if response.get("status") == "ok":
             data = response["data"]
             name = data.get("Name", CLAN_NAME)
+            clan_level = data.get("Level", 1)
 
             points = 0
             place_num = 0
@@ -89,8 +152,11 @@ def get_clan_text():
                 place_num = ninja_battle.get("Place", 0)
                 place = str(place_num)
 
-            # Считаем скорость набора очков
-            pph_info = calculate_points_per_hour(points)
+            speed_per_sec, gain_24h = calculate_speed_and_gain(points)
+            
+            race_info = ""
+            if place_num > 1:
+                race_info = analyze_clan_race(place_num, points, speed_per_sec)
 
             members_list = data.get("Members", [])
             members_count = len(members_list)
@@ -146,18 +212,20 @@ def get_clan_text():
 
                 all_players_text += f"{prefix}`{m['name']}` — **{p_formatted}**\n"
 
-            formatted_points = f"{points:,}".replace(",", " ")
+            formatted_points = format_number(points)
 
             text = (
-                f"📊 **СТАТУС КЛАНА [{name}]**\n"
+                f"🛡️ **КЛАН [{name}]**\n"
                 f"───────────────────\n"
-                f"🏆 **Очки клана:** `{formatted_points}`\n"
-                f"📍 **Место клана:** `{place}`\n"
-                f"{pph_info}"
+                f"🛡️ **Место в Битве:** `#{place}`\n"
+                f"🔷 **Уровень клана:** `{clan_level}`\n"
+                f"⭐ **Очки битвы:** `{formatted_points}` (`{points:,}`)\n"
+                f"📈 **Прирост за 24ч:** `{gain_24h}`\n"
+                f"{race_info}"
                 f"👥 **Участники:** `{members_count}/{max_members}`\n\n"
-                f"👑 **СПИСОК ВСЕХ ИГРОКОВ:**\n"
+                f"👑 **ТОП ИГРОКОВ:**\n"
                 f"{all_players_text}\n"
-                f"🔄 *Авто-обновление каждые 30 секунд*"
+                f"🔄 *Обновление каждую минуту*"
             )
             return text
     except Exception as e:
@@ -195,7 +263,7 @@ def update_tracker():
 def bot_loop():
     while True:
         update_tracker()
-        time.sleep(30)
+        time.sleep(60)  # <-- ОБНОВЛЕНИЕ РАЗ В МИНУТУ (60 СЕКУНД)
 
 if __name__ == "__main__":
     threading.Thread(target=bot_loop, daemon=True).start()
