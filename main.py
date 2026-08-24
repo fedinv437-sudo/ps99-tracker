@@ -71,14 +71,12 @@ def get_clan_text():
             place = "N/A"
             battles = data.get("Battles", {})
 
-            ninja_battle = battles.get("NinjaBattle2026", {})
-            if ninja_battle:
-                points = ninja_battle.get("Points", 0)
-                place = str(ninja_battle.get("Place", "N/A"))
-            elif battles:
-                ninja_battle = list(battles.values())[-1]
-                points = ninja_battle.get("Points", 0)
-                place = str(ninja_battle.get("Place", "N/A"))
+            # Автоматически берём САМУЮ СВЕЖУЮ битву из всех доступных
+            active_battle = {}
+            if battles:
+                active_battle = list(battles.values())[-1]
+                points = active_battle.get("Points", 0)
+                place = str(active_battle.get("Place", "N/A"))
 
             pph_text = calculate_pph(points)
 
@@ -87,7 +85,7 @@ def get_clan_text():
             max_members = data.get("MemberCapacity", 50)
 
             battle_points = {}
-            point_data = ninja_battle.get("PointData") or ninja_battle.get("PointContributions", [])
+            point_data = active_battle.get("PointData") or active_battle.get("PointContributions", [])
             if isinstance(point_data, list):
                 for item in point_data:
                     u_id = str(item.get("UserID", item.get("User", "")))
@@ -189,4 +187,3 @@ def bot_loop():
 if __name__ == "__main__":
     threading.Thread(target=bot_loop, daemon=True).start()
     run_web_server()
-            
